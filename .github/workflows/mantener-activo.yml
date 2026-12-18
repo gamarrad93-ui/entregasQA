@@ -1,11 +1,15 @@
-# Supabase (plan gratis) pausa el proyecto si pasa 7 días sin uso.
-# Esta tarea hace una consulta mínima a la base cada 3 días para que no se pause.
+# Supabase (plan gratis) pausa el proyecto si pasa 7 días sin "suficiente" uso.
+# Una sola consulta cada 3 días NO alcanzó: el 16/12 la consulta dio HTTP 200 y aun así
+# Supabase avisó el 17/12 y pausó el proyecto el 18/12. Además GitHub atrasa las tareas
+# programadas (la del 16/12 corrió 10 horas tarde) y con "*/3" hay huecos de 4 días a fin de mes.
+# Ahora corre dos veces por día y hace varias consultas cada vez.
 # Usa solo la clave pública (la misma que ya está en src/config.ts).
 name: Mantener Supabase activo
 
 on:
   schedule:
-    - cron: '17 9 */3 * *'
+    - cron: '17 9 * * *'
+    - cron: '47 21 * * *'
   workflow_dispatch:
 
 permissions:
@@ -25,7 +29,16 @@ jobs:
               -H "apikey: $CLAVE" -H "Content-Type: application/json" \
               -d '{"p_cedula":"00000000"}')
             echo "Intento $intento: HTTP $CODIGO — $(cat respuesta.txt)"
-            [ "$CODIGO" = "200" ] && exit 0
+            if [ "$CODIGO" = "200" ]; then
+              # Unas consultas más, separadas, para que cuente como uso real.
+              for extra in 1 2 3 4 5; do
+                sleep 20
+                curl -s -o /dev/null -w "Consulta extra $extra: HTTP %{http_code}\n" -X POST "$URL/rest/v1/rpc/estado_cedula" \
+                  -H "apikey: $CLAVE" -H "Content-Type: application/json" \
+                  -d '{"p_cedula":"00000000"}'
+              done
+              exit 0
+            fi
             sleep 30
           done
           echo "::error::Supabase no respondió. Puede estar pausado: entrá a supabase.com y tocá Restore project."
